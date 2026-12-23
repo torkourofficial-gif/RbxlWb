@@ -43,9 +43,45 @@ const rotations={
 2:[1,0,0,0,1,0,0,0,1],3:[1,0,0,0,0,-1,0,1,0],5:[1,0,0,0,-1,0,0,0,-1],6:[1,0,0,0,0,1,0,-1,0],7:[0,1,0,1,0,0,0,0,-1],9:[0,0,1,1,0,0,0,1,0],10:[0,-1,0,1,0,0,0,0,1],12:[0,0,-1,1,0,0,0,-1,0],13:[0,1,0,0,0,1,1,0,0],14:[0,0,-1,0,1,0,1,0,0],16:[0,-1,0,0,0,-1,1,0,0],17:[0,0,1,0,-1,0,1,0,0],20:[-1,0,0,0,1,0,0,0,-1],21:[-1,0,0,0,0,1,0,1,0],23:[-1,0,0,0,-1,0,0,0,1],24:[-1,0,0,0,0,-1,0,-1,0],25:[0,1,0,-1,0,0,0,0,1],27:[0,0,-1,-1,0,0,0,1,0],28:[0,-1,0,-1,0,0,0,0,-1],30:[0,0,1,-1,0,0,0,-1,0],31:[0,1,0,0,0,-1,-1,0,0],32:[0,0,1,0,1,0,-1,0,0],34:[0,-1,0,0,0,1,-1,0,0],35:[0,0,-1,0,-1,0,-1,0,0]};
 let parts=[],terrainMesh=null,cam={yaw:.75,pitch:.5,dist:80,target:[0,0,0]},drag=null,last=[0,0];
 function resize(){let w=canvas.clientWidth,h=canvas.clientHeight;if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h)}}
-function draw(){resize();gl.enable(gl.DEPTH_TEST);gl.clearColor(.07,.09,.12,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);let cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),sy=Math.sin(cam.yaw),cy=Math.cos(cam.yaw),eye=[cam.target[0]+cam.dist*cp*sy,cam.target[1]+cam.dist*sp,cam.target[2]+cam.dist*cp*cy],pv=mul(persp(Math.PI/3,canvas.width/Math.max(1,canvas.height),.1,10000),look(eye,cam.target,[0,1,0]));gl.useProgram(prog);
+function draw(){updateAvatar();resize();gl.enable(gl.DEPTH_TEST);gl.clearColor(.07,.09,.12,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);let cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),sy=Math.sin(cam.yaw),cy=Math.cos(cam.yaw),eye=[cam.target[0]+cam.dist*cp*sy,cam.target[1]+cam.dist*sp,cam.target[2]+cam.dist*cp*cy],pv=mul(persp(Math.PI/3,canvas.width/Math.max(1,canvas.height),.1,10000),look(eye,cam.target,[0,1,0]));gl.useProgram(prog);
 for(const o of parts){let r=o.rot||[1,0,0,0,1,0,0,0,1],[sx,sy,sz]=o.size,[x,y,z]=o.pos,kind=o.className==='WedgePart'?'wedge':o.className==='CornerWedgePart'?'corner':o.shape===0?'ball':o.shape===2?'cylinder':'box',mesh=getMesh(kind);let m=new Float32Array([r[0]*sx,r[3]*sx,r[6]*sx,0,r[1]*sy,r[4]*sy,r[7]*sy,0,r[2]*sz,r[5]*sz,r[8]*sz,0,x,y,z,1]);gl.bindBuffer(gl.ARRAY_BUFFER,mesh.pb);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,mesh.nb);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.uniformMatrix4fv(L.model,false,m);gl.uniformMatrix4fv(L.mvp,false,mul(pv,m));gl.uniform3fv(L.color,o.color);gl.uniform1f(L.useVC,0);gl.disableVertexAttribArray(L.vc);gl.vertexAttrib3f(L.vc,1,1,1);gl.drawArrays(gl.TRIANGLES,0,mesh.count)}if(terrainMesh){gl.bindBuffer(gl.ARRAY_BUFFER,terrainMesh.pb);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,terrainMesh.nb);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,terrainMesh.cb);gl.vertexAttribPointer(L.vc,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(L.vc);gl.uniformMatrix4fv(L.model,false,new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]));gl.uniformMatrix4fv(L.mvp,false,pv);gl.uniform3f(L.color,1,1,1);gl.uniform1f(L.useVC,1);gl.drawArrays(gl.TRIANGLES,0,terrainMesh.count)}requestAnimationFrame(draw)}
 requestAnimationFrame(draw);
+
+function drawAvatar(pv){
+ const t=performance.now()*.001,walking=!!(keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD),run=walking&&!!keys.ShiftLeft,phase=t*(run?11:7),swing=walking?Math.sin(phase)*.62:Math.sin(t*2.1)*.025,bob=walking?Math.abs(Math.cos(phase))*.055:Math.sin(t*2)*.02;
+ const yellow=[1,.78,.08],blue=[.12,.32,.82],green=[.18,.62,.22],black=[.035,.035,.04];
+ const root=avatar.pos,cy=Math.cos(avatar.yaw),sy=Math.sin(avatar.yaw);
+ function box(x,y,z,sx,syy,sz,color,angle=0,pivotX=0,pivotY=0){
+  const dx=x-pivotX,dy=y-pivotY,ca=Math.cos(angle),sa=Math.sin(angle),lx=pivotX+dx*ca-dy*sa,ly=pivotY+dx*sa+dy*ca;
+  const wx=root[0]+lx*cy+z*sy,wz=root[2]-lx*sy+z*cy,wy=root[1]+ly+bob;
+  const r00=cy*ca,r01=-cy*sa,r02=sy,r10=sa,r11=ca,r12=0,r20=-sy*ca,r21=sy*sa,r22=cy;
+  const m=new Float32Array([r00*sx,r10*sx,r20*sx,0,r01*syy,r11*syy,r21*syy,0,r02*sz,r12*sz,r22*sz,0,wx,wy,wz,1]),mesh=getMesh('box');
+  gl.bindBuffer(gl.ARRAY_BUFFER,mesh.pb);gl.vertexAttribPointer(L.p,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,mesh.nb);gl.vertexAttribPointer(L.n,3,gl.FLOAT,false,0,0);gl.uniformMatrix4fv(L.model,false,m);gl.uniformMatrix4fv(L.mvp,false,mul(pv,m));gl.uniform3fv(L.color,color);gl.uniform1f(L.useVC,0);gl.disableVertexAttribArray(L.vc);gl.vertexAttrib3f(L.vc,1,1,1);gl.drawArrays(gl.TRIANGLES,0,mesh.count);
+ }
+ // Classic 2010 R6 noob proportions and colors.
+ box(-.5,1,0,1,2,1,green,swing*.72,-.5,2);
+ box(.5,1,0,1,2,1,green,-swing*.72,.5,2);
+ box(0,3,0,2,2,1,blue);
+ box(-1.5,3,0,1,2,1,yellow,-swing,-1,3.9);
+ box(1.5,3,0,1,2,1,yellow,swing,1,3.9);
+ box(0,4.5,0,2,1,1,yellow);
+ // Minimal black classic face, facing the camera side (-Z).
+ box(-.34,4.62,-.506,.14,.18,.035,black);
+ box(.34,4.62,-.506,.14,.18,.035,black);
+ box(0,4.30,-.51,.48,.065,.035,black);
+}
+function updateAvatar(){
+ if(!avatar)return;
+ const x=(keys.KeyD?1:0)-(keys.KeyA?1:0),z=(keys.KeyS?1:0)-(keys.KeyW?1:0);
+ if(!x&&!z){avatar.lastMove=performance.now();return}
+ const now=performance.now(),dt=Math.min(.05,(now-(avatar.lastMove||now))/1000);avatar.lastMove=now;
+ const l=Math.hypot(x,z),nx=x/l,nz=z/l,speed=keys.ShiftLeft?18:11,ca=Math.cos(avatar.yaw),sa=Math.sin(avatar.yaw);
+ avatar.pos[0]+=(nx*ca+nz*sa)*speed*dt;avatar.pos[2]+=(-nx*sa+nz*ca)*speed*dt;
+ avatar.yaw=Math.atan2(nx,-nz);
+}
+window.addEventListener('keydown',e=>{if(['KeyW','KeyA','KeyS','KeyD','ShiftLeft'].includes(e.code)){keys[e.code]=true;e.preventDefault()}});
+window.addEventListener('keyup',e=>{keys[e.code]=false});
+window.addEventListener('blur',()=>{keys={}});
 function fit(){if(!parts.length&&!terrainMesh)return;let lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const p of parts)for(let i=0;i<3;i++){lo[i]=Math.min(lo[i],p.pos[i]-p.size[i]/2);hi[i]=Math.max(hi[i],p.pos[i]+p.size[i]/2)}if(terrainMesh?.bounds){for(let i=0;i<3;i++){lo[i]=Math.min(lo[i],terrainMesh.bounds[0][i]);hi[i]=Math.max(hi[i],terrainMesh.bounds[1][i])}}cam.target=lo.map((v,i)=>(v+hi[i])/2);cam.dist=Math.max(25,Math.hypot(...hi.map((v,i)=>v-lo[i]))*1.35)}
 canvas.onpointerdown=e=>{drag=e.button===2?'pan':'orbit';last=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)};canvas.onpointerup=()=>drag=null;canvas.onpointermove=e=>{if(!drag)return;let dx=e.clientX-last[0],dy=e.clientY-last[1];last=[e.clientX,e.clientY];if(drag==='orbit'){cam.yaw-=dx*.008;cam.pitch=Math.max(-1.45,Math.min(1.45,cam.pitch-dy*.008))}else{cam.target[0]-=dx*cam.dist*.001;cam.target[1]+=dy*cam.dist*.001}};canvas.oncontextmenu=e=>e.preventDefault();canvas.onwheel=e=>cam.dist=Math.max(3,Math.min(5000,cam.dist*Math.exp(e.deltaY*.001)));
 $('#reset').onclick=()=>{cam.yaw=.75;cam.pitch=.5;fit()};
