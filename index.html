@@ -19,7 +19,7 @@ h1{font-size:16px;margin:0}button,.pick{background:#347bd5;color:white;border:0;
 <header><h1>RBXL WebGL Viewer</h1><label class="pick">Abrir mapa<input id="file" type="file" accept=".rbxl,.rbxlx" hidden></label><span id="sub" class="muted">WebGL 1.0 · JavaScript puro · sin WASM ni motores externos</span></header>
 <div id="app"><aside><b>Visor de mapas Roblox</b><div id="status">Abre un archivo .rbxl o .rbxlx, o arrástralo al visor.</div>
 <div class="row"><button id="reset">Recentrar cámara</button></div><div id="stats"></div><div id="tree"></div>
-<p class="muted">Ratón izquierdo: orbitar · rueda: zoom · botón derecho: desplazar.</p><p class="muted">Jugador R6 clásico: WASD para caminar · Shift correr · Espacio saltar. Movimiento relativo a la cámara.</p>
+<p class="muted">Ratón izquierdo: orbitar · rueda: zoom · botón derecho: desplazar.</p><p class="muted">Jugador R6 clásico: WASD para caminar · Espacio saltar. Movimiento relativo a la cámara.</p>
 <p class="muted">Incluye Parts de bloque, esfera, cilindro, cuña y cuña de esquina. MeshParts, Union, Terrain, texturas y efectos aún no se reproducen. Los scripts nunca se ejecutan.</p></aside>
 <main id="view"><canvas id="gl"></canvas><div id="drop"><span>Arrastra aquí tu archivo RBXL / RBXLX</span></div></main></div>
 <script>
@@ -72,13 +72,63 @@ function drawAvatar(pv){
 }
 function terrainHeight(x,z){if(!terrainMesh?.bins)return -Infinity;const cell=terrainMesh.cell,k=Math.floor(x/cell)+','+Math.floor(z/cell),tris=terrainMesh.bins.get(k)||[];let best=-Infinity;for(const t of tris){const [a,b,c]=t,den=(b[2]-c[2])*(a[0]-c[0])+(c[0]-b[0])*(a[2]-c[2]);if(Math.abs(den)<1e-7)continue;const u=((b[2]-c[2])*(x-c[0])+(c[0]-b[0])*(z-c[2]))/den,v=((c[2]-a[2])*(x-c[0])+(a[0]-c[0])*(z-c[2]))/den,w=1-u-v;if(u>=-1e-4&&v>=-1e-4&&w>=-1e-4)best=Math.max(best,u*a[1]+v*b[1]+w*c[1])}return best}
 function playerGround(x,z,y){let ground=terrainHeight(x,z);for(const p of solidParts){const r=p.rot||[1,0,0,0,1,0,0,0,1],ex=Math.abs(r[0])*p.size[0]/2+Math.abs(r[2])*p.size[2]/2,ez=Math.abs(r[6])*p.size[0]/2+Math.abs(r[8])*p.size[2]/2;if(x>=p.pos[0]-ex-.35&&x<=p.pos[0]+ex+.35&&z>=p.pos[2]-ez-.35&&z<=p.pos[2]+ez+.35){const top=p.pos[1]+Math.abs(r[1])*p.size[0]/2+Math.abs(r[4])*p.size[1]/2+Math.abs(r[7])*p.size[2]/2;if(top<=y+1.2)ground=Math.max(ground,top)}}return ground}
-function blockedAt(x,z,y){for(const p of solidParts){const r=p.rot||[1,0,0,0,1,0,0,0,1],ex=Math.abs(r[0])*p.size[0]/2+Math.abs(r[2])*p.size[2]/2,ez=Math.abs(r[6])*p.size[0]/2+Math.abs(r[8])*p.size[2]/2;if(x+.45>p.pos[0]-ex&&x-.45<p.pos[0]+ex&&z+.45>p.pos[2]-ez&&z-.45<p.pos[2]+ez&&y+5>p.pos[1]-p.size[1]/2&&y<p.pos[1]+p.size[1]/2)return true}return false}
+function blockedAt(x,z,y){
+ // Approximate Roblox character collision volume: a vertical cylinder,
+ // tested against each Part in its local X/Z frame (OBB footprint).
+ const radius=.95,bodyHeight=5;
+ for(const p of solidParts){
+  const r=p.rot||[1,0,0,0,1,0,0,0,1],dx=x-p.pos[0],dz=z-p.pos[2];
+  const lx=dx*r[0]+dz*r[6],lz=dx*r[2]+dz*r[8];
+  const halfX=p.size[0]/2,halfZ=p.size[2]/2;
+  const qx=Math.max(-halfX,Math.min(halfX,lx)),qz=Math.max(-halfZ,Math.min(halfZ,lz));
+  const near=Math.hypot(lx-qx,lz-qz)<radius;
+  const bottom=p.pos[1]-p.size[1]/2,top=p.pos[1]+p.size[1]/2;
+  if(near&&y<top-.03&&y+bodyHeight>bottom+.03)return true;
+ }
+ return false;
+}
 function updateAvatar(){
- if(!avatar)return;const now=performance.now(),dt=Math.min(.05,(now-(avatar.lastMove||now))/1000);avatar.lastMove=now;
- const sx=(keys.KeyD?1:0)-(keys.KeyA?1:0),sz=(keys.KeyS?1:0)-(keys.KeyW?1:0),len=Math.hypot(sx,sz);
- if(len){const right=[Math.cos(cam.yaw),-Math.sin(cam.yaw)],forward=[-Math.sin(cam.yaw),-Math.cos(cam.yaw)],dx=(right[0]*sx+forward[0]*sz)/len,dz=(right[1]*sx+forward[1]*sz)/len,speed=keys.ShiftLeft?18:11,nx=avatar.pos[0]+dx*speed*dt,nz=avatar.pos[2]+dz*speed*dt;if(!blockedAt(nx,avatar.pos[2],avatar.pos[1]))avatar.pos[0]=nx;if(!blockedAt(avatar.pos[0],nz,avatar.pos[1]))avatar.pos[2]=nz;avatar.yaw=Math.atan2(-dx,-dz)}
- if(keys.Space&&avatar.grounded){avatar.vy=22;avatar.grounded=false}
- avatar.vy=(avatar.vy||0)-58*dt;const oldY=avatar.pos[1],nextY=oldY+avatar.vy*dt,ground=playerGround(avatar.pos[0],avatar.pos[2],oldY);if(nextY<=ground&&avatar.vy<=0){avatar.pos[1]=ground;avatar.vy=0;avatar.grounded=true}else{avatar.pos[1]=nextY;avatar.grounded=false}
+ if(!avatar)return;
+ const now=performance.now(),dt=Math.min(.033,(now-(avatar.lastMove||now))/1000);
+ avatar.lastMove=now;
+ const ix=(keys.KeyD?1:0)-(keys.KeyA?1:0),iz=(keys.KeyS?1:0)-(keys.KeyW?1:0);
+ const il=Math.hypot(ix,iz),right=[Math.cos(cam.yaw),-Math.sin(cam.yaw)],forward=[-Math.sin(cam.yaw),-Math.cos(cam.yaw)];
+ let wishX=0,wishZ=0;
+ if(il>0){wishX=(right[0]*ix+forward[0]*iz)/il;wishZ=(right[1]*ix+forward[1]*iz)/il;}
+ const maxSpeed=16,accel=avatar.grounded?100:28,friction=avatar.grounded?90:2;
+ if(il>0){
+  avatar.vx+=(wishX*maxSpeed-avatar.vx)*Math.min(1,accel*dt/maxSpeed);
+  avatar.vz+=(wishZ*maxSpeed-avatar.vz)*Math.min(1,accel*dt/maxSpeed);
+  avatar.yaw=Math.atan2(-wishX,-wishZ);
+ }else if(avatar.grounded){
+  const speed=Math.hypot(avatar.vx,avatar.vz),drop=Math.min(speed,friction*dt);
+  if(speed>0){avatar.vx*=((speed-drop)/speed);avatar.vz*=((speed-drop)/speed)}
+ }else{
+  avatar.vx*=Math.max(0,1-.12*dt);avatar.vz*=Math.max(0,1-.12*dt);
+ }
+ // Default Humanoid reference values: WalkSpeed 16, JumpPower 50,
+ // Workspace.Gravity 196.2 studs/s^2. Shift does not add sprint speed.
+ const moveX=avatar.vx*dt,moveZ=avatar.vz*dt;
+ const steps=Math.max(1,Math.ceil(Math.max(Math.abs(moveX),Math.abs(moveZ))/.2));
+ for(let i=0;i<steps;i++){
+  const nx=avatar.pos[0]+moveX/steps,nz=avatar.pos[2]+moveZ/steps;
+  if(!blockedAt(nx,avatar.pos[2],avatar.pos[1]))avatar.pos[0]=nx;else avatar.vx=0;
+  if(!blockedAt(avatar.pos[0],nz,avatar.pos[1]))avatar.pos[2]=nz;else avatar.vz=0;
+ }
+ if(keys.Space&&avatar.grounded){avatar.vy=50;avatar.grounded=false}
+ const oldY=avatar.pos[1];
+ avatar.vy=(avatar.vy||0)-196.2*dt;
+ const nextY=oldY+avatar.vy*dt;
+ const ground=playerGround(avatar.pos[0],avatar.pos[2],oldY);
+ if(avatar.vy<=0&&nextY<=ground&&ground>-Infinity){
+  avatar.pos[1]=ground;avatar.vy=0;avatar.grounded=true;
+ }else{
+  avatar.pos[1]=nextY;avatar.grounded=false;
+ }
+ // Prevent walking into a ceiling while jumping.
+ if(avatar.vy>0&&blockedAt(avatar.pos[0],avatar.pos[2],avatar.pos[1])){
+  avatar.pos[1]=oldY;avatar.vy=0;
+ }
  cam.target[0]=avatar.pos[0];cam.target[1]=avatar.pos[1]+2.2;cam.target[2]=avatar.pos[2];
 }
 window.addEventListener('keydown',e=>{if(['KeyW','KeyA','KeyS','KeyD','ShiftLeft','Space'].includes(e.code)){keys[e.code]=true;e.preventDefault()}});
@@ -133,7 +183,7 @@ for(const tet of tetra){const inside=tet.filter(k=>vals[k]>=iso),outside=tet.fil
 let mn=[Infinity,Infinity,Infinity],mx=[-Infinity,-Infinity,-Infinity];for(const ch of chunks.values())for(let k=0;k<3;k++){mn[k]=Math.min(mn[k],ch.coord[k]*edge*4);mx[k]=Math.max(mx[k],(ch.coord[k]*edge+edge)*4)}return {p:P,n:N,c:C,count:P.length/3,bounds:[mn,mx]}}
 function uploadTerrain(m){const make=(data)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);return b};const bins=new Map(),cell=16;for(let i=0;i<m.p.length;i+=9){const a=m.p.slice(i,i+3),b=m.p.slice(i+3,i+6),c=m.p.slice(i+6,i+9),minX=Math.floor(Math.min(a[0],b[0],c[0])/cell),maxX=Math.floor(Math.max(a[0],b[0],c[0])/cell),minZ=Math.floor(Math.min(a[2],b[2],c[2])/cell),maxZ=Math.floor(Math.max(a[2],b[2],c[2])/cell),tri=[a,b,c];for(let x=minX;x<=maxX;x++)for(let z=minZ;z<=maxZ;z++){const k=x+','+z;if(!bins.has(k))bins.set(k,[]);bins.get(k).push(tri)}}return {pb:make(m.p),nb:make(m.n),cb:make(m.c),count:m.count,bins,cell}}
 function readXML(text){let doc=new DOMParser().parseFromString(text,'application/xml');if(doc.querySelector('parsererror'))throw Error('XML mal formado');let out=[],counts={},terrainItem=doc.querySelector('Item[class="Terrain"]'),terrainMesh=null;if(terrainItem){let tp=directChild(terrainItem,'Properties'),sg=propNode(tp,'SmoothGrid'),mc=propNode(tp,'MaterialColors');if(sg&&sg.textContent.trim())terrainMesh=decodeTerrain(sg.textContent,mc?.textContent||'')}for(const item of doc.getElementsByTagName('Item')){let cls=item.getAttribute('class')||'';counts[cls]=(counts[cls]||0)+1;if(!['Part','SpawnLocation','WedgePart','CornerWedgePart','TrussPart','Seat','VehicleSeat'].includes(cls))continue;let props=directChild(item,'Properties');if(!props)continue;let size=xmlVector(propNode(props,'size')||propNode(props,'Size')),cf=propNode(props,'CFrame')||propNode(props,'CoordinateFrame');if(!size||!cf)continue;let pos=xmlVector(cf),rot=['R00','R01','R02','R10','R11','R12','R20','R21','R22'].map(k=>childNum(cf,k,k==='R00'||k==='R11'||k==='R22'?1:0));let color=[.65,.65,.68],c=propNode(props,'Color3uint8')||propNode(props,'Color3');if(c){if(directChild(c,'R')){let scale=c.tagName==='Color3uint8'?255:1;color=[childNum(c,'R')/scale,childNum(c,'G')/scale,childNum(c,'B')/scale].map(v=>Math.max(0,Math.min(1,v)))}else{let n=Number(c.textContent);if(Number.isFinite(n))color=[(n>>>16&255)/255,(n>>>8&255)/255,(n&255)/255]}}let shapeNode=propNode(props,'Shape'),shape=shapeNode?Number(shapeNode.textContent):1,brick=propNode(props,'BrickColor'),brickId=brick?Number(brick.textContent):null;if(!c&&brickId!==null)color=brickColor(brickId)||color;out.push({name:propNode(props,'Name')?.textContent||cls,pos,size,rot,color,className:cls,shape})}return {parts:out,terrainMesh,spawn:out.find(p=>p.className==='SpawnLocation')||null,classes:Object.entries(counts),instanceCount:Object.values(counts).reduce((a,b)=>a+b,0)}}
-function show(result,file){parts=result.parts;solidParts=parts.filter(p=>['Part','SpawnLocation','WedgePart','CornerWedgePart','Seat','VehicleSeat'].includes(p.className));terrainMesh=result.terrainMesh?uploadTerrain(result.terrainMesh):null;avatar=result.spawn?{pos:[result.spawn.pos[0],result.spawn.pos[1]+result.spawn.size[1]/2,result.spawn.pos[2]],yaw:Math.PI,lastMove:performance.now(),vy:0,grounded:true}:null;fit();$('#drop').style.display='none';$('#status').textContent='Cargado: '+file.name+'\nFormato: '+(file.name.toLowerCase().endsWith('.rbxlx')?'RBXLX / XML':'RBXL / binario');$('#stats').innerHTML='<b>'+parts.length.toLocaleString()+'</b> Parts renderizadas<br>'+result.instanceCount.toLocaleString()+' instancias totales<br>'+(result.terrainMesh?result.terrainMesh.count.toLocaleString()+' vértices de terreno<br>':'')+result.classes.length+' clases distintas<br><span class="muted">Geometrías básicas, colores y terreno voxel.</span>';$('#tree').innerHTML=result.classes.sort((a,b)=>b[1]-a[1]).slice(0,80).map(x=>'<div>'+esc(x[0])+' <span style="float:right">'+x[1]+'</span></div>').join('')}
+function show(result,file){parts=result.parts;solidParts=parts.filter(p=>['Part','SpawnLocation','WedgePart','CornerWedgePart','Seat','VehicleSeat'].includes(p.className));terrainMesh=result.terrainMesh?uploadTerrain(result.terrainMesh):null;avatar=result.spawn?{pos:[result.spawn.pos[0],result.spawn.pos[1]+result.spawn.size[1]/2,result.spawn.pos[2]],yaw:Math.PI,lastMove:performance.now(),vx:0,vz:0,vy:0,grounded:true}:null;fit();$('#drop').style.display='none';$('#status').textContent='Cargado: '+file.name+'\nFormato: '+(file.name.toLowerCase().endsWith('.rbxlx')?'RBXLX / XML':'RBXL / binario');$('#stats').innerHTML='<b>'+parts.length.toLocaleString()+'</b> Parts renderizadas<br>'+result.instanceCount.toLocaleString()+' instancias totales<br>'+(result.terrainMesh?result.terrainMesh.count.toLocaleString()+' vértices de terreno<br>':'')+result.classes.length+' clases distintas<br><span class="muted">Geometrías básicas, colores y terreno voxel.</span>';$('#tree').innerHTML=result.classes.sort((a,b)=>b[1]-a[1]).slice(0,80).map(x=>'<div>'+esc(x[0])+' <span style="float:right">'+x[1]+'</span></div>').join('')}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function load(file){$('#status').textContent='Analizando '+file.name+'…';let r=new FileReader();r.onload=()=>{try{let b=r.result,bytes=new Uint8Array(b),isBinary=bytes.length>=8&&new TextDecoder().decode(bytes.subarray(0,8))==='<roblox!',head=new TextDecoder().decode(bytes.subarray(0,Math.min(128,bytes.length))).trimStart(),isXML=!isBinary&&head.startsWith('<?xml')||(!isBinary&&head.startsWith('<roblox')),res=isBinary?readBinary(b):isXML?readXML(new TextDecoder().decode(b)):(()=>{throw Error('Formato no reconocido: no empieza con la cabecera binaria <roblox! ni con XML Roblox.')})();show(res,file);if(!parts.length)$('#status').textContent+='\\nNo se encontraron Parts con Size y CFrame compatibles.'}catch(e){parts=[];$('#status').textContent='No se pudo cargar el mapa:\\n'+e.message;$('#stats').textContent=''}};r.readAsArrayBuffer(file)}
 $('#file').onchange=e=>{if(e.target.files[0])load(e.target.files[0])};const view=$('#view');view.ondragover=e=>e.preventDefault();view.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files[0])load(e.dataTransfer.files[0])};
