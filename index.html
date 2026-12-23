@@ -14,6 +14,29 @@ h1{font-size:16px;margin:0}button,.pick{background:#347bd5;color:white;border:0;
 #stats{font-size:12px;line-height:1.65;color:#d7e4f3;margin-top:14px}#tree{font-size:11px;color:#aab8c9;max-height:36vh;overflow:auto;margin-top:12px}
 #tree div{padding:3px 0;border-bottom:1px solid #2a3544}.muted{color:#8fa0b5;font-size:11px;line-height:1.5}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 @media(max-width:720px){#app{grid-template-columns:1fr;grid-template-rows:190px 1fr}aside{border-right:0;border-bottom:1px solid #344153}#tree{display:none}header{gap:8px}#sub{display:none}}
+
+/* Polished viewer shell and mobile HUD */
+body{background:#080d16;color:#eef5ff;font-family:Inter,system-ui,Segoe UI,sans-serif}
+header{background:linear-gradient(110deg,#111c2d,#1a2c43);border-bottom:1px solid #38516d;box-shadow:0 5px 24px #0005;position:relative;z-index:4}
+h1{font-size:17px;letter-spacing:.2px}
+button,.pick{background:linear-gradient(135deg,#2688ed,#1761bb);box-shadow:0 5px 16px #0b4b8c55;border:1px solid #70b6ff44;transition:filter .15s,transform .15s}
+button:hover,.pick:hover{filter:brightness(1.12);transform:translateY(-1px)}
+aside{background:linear-gradient(180deg,#121d2b,#0e1723);border-right:1px solid #2c4058}
+aside>b{font-size:15px;letter-spacing:.2px}
+#view{overflow:hidden;background-color:#17283a;background-image:linear-gradient(180deg,#0b1728aa 0%,transparent 42%,#09111dcc 100%),url("skyboxR.png");background-position:center;background-size:cover}
+#view:after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 100px #03091488;z-index:1}
+#gl{position:relative;z-index:0}
+#drop{z-index:2}#drop span{background:#101d2ddd;border:1px solid #6da5d566;box-shadow:0 12px 40px #0006;backdrop-filter:blur(12px)}
+#status{padding:10px 11px;background:#1c2c40;border:1px solid #314963;border-radius:10px}
+#stats{padding:10px 11px;background:#0c1623;border:1px solid #26394f;border-radius:10px}
+#tree div{padding:5px 6px;border-bottom-color:#26394f}
+#touchHud{position:absolute;inset:0;z-index:3;pointer-events:none;display:none;user-select:none;-webkit-user-select:none;touch-action:none}
+#stickBase{position:absolute;left:clamp(18px,5vw,54px);bottom:clamp(20px,5vh,48px);width:126px;height:126px;border-radius:50%;border:2px solid #d9ecff66;background:radial-gradient(circle,#d6eaff20,#10233a88);box-shadow:0 8px 28px #0005;pointer-events:auto;touch-action:none;backdrop-filter:blur(5px)}
+#stickKnob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:linear-gradient(145deg,#f5fbffdd,#7ea8d9bb);border:1px solid #fff9;box-shadow:0 4px 15px #0007;transform:translate(0,0)}
+#jumpTouch{position:absolute;right:clamp(22px,6vw,62px);bottom:clamp(35px,8vh,72px);width:76px;height:76px;border-radius:50%;font-size:13px;letter-spacing:.5px;background:linear-gradient(145deg,#48a8ffdd,#1764bddd);border:2px solid #d9efff99;box-shadow:0 8px 24px #0006;pointer-events:auto;touch-action:none;color:white}
+#touchHint{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:6px 10px;border-radius:20px;background:#08142199;color:#d6e7f7;font-size:10px;white-space:nowrap;text-shadow:0 1px 3px #000}
+@media (pointer:coarse),(max-width:900px){#touchHud{display:block}}
+@media(max-width:720px){#app{grid-template-columns:1fr;grid-template-rows:136px 1fr}aside{padding:9px 12px}aside>b{display:none}#status{margin:0;padding:6px 8px;font-size:11px;max-height:43px;overflow:hidden}#stats,#tree,aside p{display:none}.row{margin-top:6px}#reset{padding:7px 10px;font-size:11px}header{height:52px;padding:0 10px}h1{font-size:14px}#view{min-height:0}}
 </style></head>
 <body>
 <header><h1>RBXL WebGL Viewer</h1><label class="pick">Abrir mapa<input id="file" type="file" accept=".rbxl,.rbxlx" hidden></label><span id="sub" class="muted">WebGL 1.0 · JavaScript puro · sin WASM ni motores externos</span></header>
@@ -21,7 +44,7 @@ h1{font-size:16px;margin:0}button,.pick{background:#347bd5;color:white;border:0;
 <div class="row"><button id="reset">Recentrar cámara</button></div><div id="stats"></div><div id="tree"></div>
 <p class="muted">Ratón izquierdo: orbitar · rueda: zoom · botón derecho: desplazar.</p><p class="muted">Jugador R6 clásico: WASD para caminar · Espacio saltar. Movimiento relativo a la cámara.</p>
 <p class="muted">Incluye Parts de bloque, esfera, cilindro, cuña y cuña de esquina. MeshParts, Union, Terrain, texturas y efectos aún no se reproducen. Los scripts nunca se ejecutan.</p></aside>
-<main id="view"><canvas id="gl"></canvas><div id="drop"><span>Arrastra aquí tu archivo RBXL / RBXLX</span></div></main></div>
+<main id="view"><canvas id="gl"></canvas><div id="drop"><span>Arrastra aquí tu archivo RBXL / RBXLX</span></div><div id="touchHud"><div id="stickBase"><div id="stickKnob"></div></div><button id="jumpTouch" type="button">SALTAR</button><div id="touchHint">Joystick para moverte · arrastra la vista para mirar</div></div></main></div>
 <script>
 (()=>{'use strict';
 const $=s=>document.querySelector(s),canvas=$('#gl'),gl=canvas.getContext('webgl',{antialias:true,alpha:true});
@@ -131,6 +154,18 @@ function updateAvatar(){
  }
  cam.target[0]=avatar.pos[0];cam.target[1]=avatar.pos[1]+2.2;cam.target[2]=avatar.pos[2];
 }
+
+// Touch controls: analog movement stick + jump button.
+const stick=$('#stickBase'),knob=$('#stickKnob'),jumpTouch=$('#jumpTouch');let stickPointer=null;
+function releaseStick(){stickPointer=null;keys.KeyW=keys.KeyA=keys.KeyS=keys.KeyD=false;knob.style.transform='translate(0px,0px)'}
+stick.addEventListener('pointerdown',e=>{e.preventDefault();stickPointer=e.pointerId;stick.setPointerCapture(e.pointerId);moveStick(e)});
+stick.addEventListener('pointermove',e=>{if(e.pointerId===stickPointer)moveStick(e)});
+stick.addEventListener('pointerup',e=>{if(e.pointerId===stickPointer)releaseStick()});
+stick.addEventListener('pointercancel',releaseStick);
+function moveStick(e){const r=stick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,dx=e.clientX-cx,dy=e.clientY-cy,max=38,len=Math.hypot(dx,dy)||1,k=Math.min(1,max/len),x=dx*k,y=dy*k;knob.style.transform='translate('+x+'px,'+y+'px)';const nx=x/max,ny=y/max;keys.KeyA=nx<-.25;keys.KeyD=nx>.25;keys.KeyW=ny<-.25;keys.KeyS=ny>.25}
+jumpTouch.addEventListener('pointerdown',e=>{e.preventDefault();keys.Space=true;jumpTouch.setPointerCapture(e.pointerId)});
+function releaseJump(){keys.Space=false}jumpTouch.addEventListener('pointerup',releaseJump);jumpTouch.addEventListener('pointercancel',releaseJump);
+
 window.addEventListener('keydown',e=>{if(['KeyW','KeyA','KeyS','KeyD','ShiftLeft','Space'].includes(e.code)){keys[e.code]=true;e.preventDefault()}});
 window.addEventListener('keyup',e=>{keys[e.code]=false});
 window.addEventListener('blur',()=>{keys={}});
